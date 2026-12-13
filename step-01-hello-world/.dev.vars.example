@@ -1,0 +1,3 @@
+# Step 01 needs no secrets.
+# Later steps: copy this file to .dev.vars (git ignores it) for local secrets,
+# and use `wrangler secret put NAME` for the deployed Worker.
