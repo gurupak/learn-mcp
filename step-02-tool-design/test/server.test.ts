@@ -6,7 +6,11 @@ import { describe, expect, it } from "vitest";
 // for example an unknown tool name.
 type Reply = {
   id: number;
-  result?: { isError?: boolean; content: { type: string; text: string }[] };
+  result?: {
+    isError?: boolean;
+    content: { type: string; text: string }[];
+    structuredContent?: Record<string, any>; // any: each tool has its own shape
+  };
   error?: { code: number; message: string };
 };
 
@@ -48,24 +52,23 @@ function textOf(reply: Reply): string {
   return reply.result!.content[0].text;
 }
 
-// create_note says "Saved note <id>: ...". Task 4 adds structured output,
-// and then the tests can read the ID from JSON instead of from text.
-function idFrom(text: string): string {
-  const match = text.match(/Saved note ([0-9a-f-]{36})/);
-  expect(match, text).not.toBeNull();
-  return match![1];
+// Reads the new note's ID from create_note's structured output:
+// no regex on the text needed any more.
+function idFrom(reply: Reply): string {
+  textOf(reply); // fails clearly if the tool errored
+  return reply.result!.structuredContent!.note.id;
 }
 
 describe("step 02 notes tools", () => {
   it("creates a note, then gets it back and lists it", async () => {
-    const id = idFrom(textOf(await callTool("create_note", { title: "Call with Ali", body: "Price list by Friday", kind: "call" })));
+    const id = idFrom(await callTool("create_note", { title: "Call with Ali", body: "Price list by Friday", kind: "call" }));
 
     expect(textOf(await callTool("get_note", { id }))).toContain("Price list by Friday");
     expect(textOf(await callTool("list_notes", {}))).toContain(id);
   });
 
   it("deletes a note, and a second delete says it is not found", async () => {
-    const id = idFrom(textOf(await callTool("create_note", { title: "Temp", body: "Delete me" })));
+    const id = idFrom(await callTool("create_note", { title: "Temp", body: "Delete me" }));
 
     expect(textOf(await callTool("delete_note", { id }))).toContain(`Deleted note ${id}`);
 
@@ -74,8 +77,18 @@ describe("step 02 notes tools", () => {
     expect(again.result?.content[0].text).toContain("list_notes"); // tells the model what to do next
   });
 
+  it("returns structured content and annotations", async () => {
+    const reply = await callTool("create_note", { title: "Structured", body: "Check the JSON" });
+    expect(reply.result?.structuredContent?.note).toMatchObject({ title: "Structured", kind: "other" });
+
+    const list = await callTool("list_notes", { limit: 1 });
+    expect(list.result?.structuredContent?.notes).toHaveLength(1);
+  });
+
   it("rejects bad input before the tool runs", async () => {
-    expect((await callTool("get_note", { id: "hello" })).result?.isError).toBe(true);
+    const badId = await callTool("get_note", { id: "hello" });
+    expect(badId.result?.isError).toBe(true);
+    expect(badId.result?.content[0].text).toContain("call list_notes"); // our own message, not just "Invalid UUID"
     expect((await callTool("create_note", { title: "", body: "x" })).result?.isError).toBe(true);
     expect((await callTool("create_note", { title: "x", body: "x", kind: "phone" })).result?.isError).toBe(true);
   });
@@ -87,7 +100,7 @@ describe("step 02 notes tools", () => {
 
     // Start all 20 calls first (no await inside map), then wait for all of them.
     const replies = await Promise.all(titles.map((title, i) => callTool("create_note", { title, body: title }, i + 1)));
-    const ids = replies.map((reply) => idFrom(textOf(reply)));
+    const ids = replies.map((reply) => idFrom(reply));
 
     expect(new Set(ids).size).toBe(20); // no two calls got the same note
     for (const [i, id] of ids.entries()) {
