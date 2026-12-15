@@ -43,9 +43,13 @@ function createServer(): McpServer {
   server.registerTool(
     "create_note",
     {
-      title: "Create an account note",
+      title: "Save a customer account note",
+      // The first words carry the user's own verbs ("note", "jot down", "log"),
+      // because clients match these against the request to pick a tool.
       description:
-        "Save a new account note for a sales rep, such as a call with a customer, what they asked for and by when. " +
+        "Note, jot down or log something about a customer account in the Stockroom sales notes, " +
+        "such as a call with a customer, a meeting, what they asked for and by when. " +
+        "These notes are shared business records, kept outside the chat. " +
         "Returns the new note's ID. To read notes that already exist, use list_notes or get_note instead.",
       inputSchema: z.object({
         title: z.string().trim().min(1).max(120).describe('A short headline, e.g. "Call with Ali at Karachi Foods"'),
@@ -81,9 +85,9 @@ function createServer(): McpServer {
   server.registerTool(
     "list_notes",
     {
-      title: "List account notes",
+      title: "List customer account notes",
       description:
-        "List saved account notes as short summaries (ID, title, kind and when it was created), up to `limit` at a time. " +
+        "List the customer account notes saved in the Stockroom sales notes, as short summaries (ID, title, kind and when it was created), up to `limit` at a time. " +
         "Does not return the note text: use get_note with an ID for that. " +
         "If the result includes a next_cursor, pass it back as `cursor` to get the next page.",
       inputSchema: z.object({
