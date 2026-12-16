@@ -44,6 +44,11 @@ Practice:
 8 - A
 9 - D
 10 - D
+11 - A
+12 - C
+13 - D
+14 - C
+15 - B
 
 ## Reflection
 

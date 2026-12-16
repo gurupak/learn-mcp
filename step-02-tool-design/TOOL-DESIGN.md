@@ -12,5 +12,6 @@
 | Output | `{"ok":1,"id":"…"}` as text | A short sentence + `structuredContent` checked by an `outputSchema` | People read the sentence; code (tests, widgets) reads the JSON reliably. |
 | Errors | `"ERR"`, or a crash if KV fails | `isError` + what went wrong + what to do next | The model can recover ("call list_notes") instead of telling the user the server is broken. |
 | IDs | `Date.now()` | `crypto.randomUUID()` | Two calls in the same millisecond would overwrite each other's note. |
+| Input size | `data` has no limit, so a 5 MB note is accepted | `body` is `.min(1).max(2000)` in the schema | A huge note is sent back into the model's context later and floods it; the schema refuses it before any code runs |
 
 <!-- Add one row of your own below: something else you'd change about `do`, and why. -->
