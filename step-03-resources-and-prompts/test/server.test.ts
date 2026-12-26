@@ -111,3 +111,75 @@ describe("step 02 notes tools", () => {
     }
   });
 });
+
+// Sends any MCP request (not only tools/call). `name` goes in the Mcp-Name
+// header: the URI for resources/read, the prompt name for prompts/get.
+async function rpc(method: string, params: Record<string, unknown> = {}, name?: string) {
+  if (!exports.default) throw new Error("The Worker has no default export");
+  const response = await exports.default.fetch("http://localhost/mcp", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": method,
+      ...(name ? { "mcp-name": name } : {}),
+      host: "localhost",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+  });
+  // any: each method has its own result shape, and we only check a few fields.
+  return (await response.json()) as { result?: any; error?: { code: number; message: string } };
+}
+
+describe("step 03 note resources", () => {
+  it("lists a new note as note://<id> and reads its text back", async () => {
+    const id = idFrom(await callTool("create_note", { title: "Resource test", body: "Attach me" }));
+    const uri = `note://${id}`;
+
+    const templates = await rpc("resources/templates/list");
+    expect(templates.result.resourceTemplates[0].uriTemplate).toBe("note://{id}");
+
+    const list = await rpc("resources/list");
+    expect(list.result.resources.map((r: { uri: string }) => r.uri)).toContain(uri);
+
+    const read = await rpc("resources/read", { uri }, uri);
+    expect(read.error).toBeUndefined();
+    expect(read.result.contents[0].text).toContain("Attach me");
+  });
+
+  it("answers a missing note with a clear not-found error", async () => {
+    const uri = "note://9c0d2e56-5bba-4ab0-9100-18eb26f02649";
+    const read = await rpc("resources/read", { uri }, uri);
+    expect(read.error?.code).toBe(-32602); // the spec's code for "no such resource"
+  });
+});
+
+describe("step 03 summarize_notes prompt", () => {
+  it("is listed, and fills the tag into its message", async () => {
+    const list = await rpc("prompts/list");
+    expect(list.result.prompts.map((p: { name: string }) => p.name)).toContain("summarize_notes");
+
+    const got = await rpc("prompts/get", { name: "summarize_notes", arguments: { tag: "pricing" } }, "summarize_notes");
+    expect(got.error).toBeUndefined();
+    const text = got.result.messages[0].content.text;
+    expect(text).toContain('"pricing"');
+    expect(text).toContain("list_notes"); // points the model at the tools
+  });
+
+  it("works without a tag", async () => {
+    const got = await rpc("prompts/get", { name: "summarize_notes", arguments: {} }, "summarize_notes");
+    expect(got.result.messages[0].content.text).toContain("Include every note.");
+  });
+});
