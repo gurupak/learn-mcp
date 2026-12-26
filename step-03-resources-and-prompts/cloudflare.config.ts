@@ -4,7 +4,7 @@ export default defineConfig({
 	worker: {
 		// One Worker per step, so earlier steps stay live while they are graded.
 		name: "learn-mcp-step-03",
-		// Today's date in UTC. No nodejs_compat flag: Node.js compatibility
+		// Today's date in UTC. No Node.js compatibility flag: Node.js compatibility
 		// is on by default for dates from 2026-08-04.
 		compatibilityDate: "2026-12-16",
 		entrypoint: "src/index.ts",
