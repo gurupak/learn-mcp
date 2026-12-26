@@ -17,6 +17,9 @@ type Reply = {
 // Sends one MCP request to our Worker, the way a 2026-07-28 client does:
 // no session, so every request carries its protocol version and capabilities.
 async function callTool(name: string, args: Record<string, unknown>, id = 1): Promise<Reply> {
+  // cf's generated types say the default export might be missing.
+  // If it ever is, fail loudly here instead of with a confusing error later.
+  if (!exports.default) throw new Error("The Worker has no default export");
   const response = await exports.default.fetch("http://localhost/mcp", {
     method: "POST",
     headers: {
