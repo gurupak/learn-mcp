@@ -1,5 +1,13 @@
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { connect, createTables } from "./sign-in";
+
+// Every request below is made by this signed-in person.
+let token = "";
+beforeAll(async () => {
+  await createTables();
+  ({ token } = await connect("tester"));
+});
 
 // What a tools/call reply looks like. `result` is there when the tool ran
 // (even if it returned isError); `error` is there when the request itself failed,
@@ -24,6 +32,7 @@ async function callTool(name: string, args: Record<string, unknown>, id = 1): Pr
     method: "POST",
     headers: {
       "content-type": "application/json",
+      authorization: `Bearer ${token}`,
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": "2026-07-28",
       "mcp-method": "tools/call",
@@ -120,6 +129,7 @@ async function rpc(method: string, params: Record<string, unknown> = {}, name?: 
     method: "POST",
     headers: {
       "content-type": "application/json",
+      authorization: `Bearer ${token}`,
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": "2026-07-28",
       "mcp-method": method,

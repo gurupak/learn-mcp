@@ -1,7 +1,11 @@
+import { requireMcpAuth } from "@better-auth/mcp";
 import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
 import { z } from "zod";
+import { createAuth } from "./auth";
+import { type Caller, findCaller } from "./identity";
 import { NOTE_KINDS, deleteNote, getNote, listNotes, saveNote } from "./notes";
+import { renderPage } from "./pages";
 
 // Output schemas: the shape of each tool's structuredContent.
 // The SDK checks every result against them, and clients (and later our
@@ -30,7 +34,8 @@ function storageError(action: string, err: unknown) {
 
 // The factory: builds a brand-new MCP server for ONE request.
 // No data lives here between requests: the notes live in Workers KV.
-function createServer(): McpServer {
+// `caller` is the signed-in person, and every tool below can use it.
+function createServer(caller: Caller): McpServer {
   const server = new McpServer({ name: "learn-mcp-step-04", version: "1.0.0" });
 
   // One schema for a note ID, shared by get_note and delete_note.
@@ -285,11 +290,56 @@ function createServer(): McpServer {
 
 // The handler: created ONCE when the Worker starts. It holds no request
 // data; it only knows to answer /mcp by calling the factory above.
-const handler = createMcpHandler(createServer, { route: "/mcp" });
+const handler = createMcpHandler(
+  // authInfo.extra carries what serveMcp() below found out about the caller.
+  ({ authInfo }) => createServer(authInfo?.extra?.caller as Caller),
+  { route: "/mcp" },
+);
+
+// Runs only after requireMcpAuth has checked the token: signed by us, not
+// expired, and made for this server. `claims` is what the token says.
+async function serveMcp(request: Request, claims: Record<string, unknown>, env: Env): Promise<Response> {
+  const caller = await findCaller(claims, env.AUTH_DB);
+  if (!caller) {
+    return Response.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32000, message: "You are not a member of this company. Connect again to choose another one." } },
+      { status: 403 }, // 403: we know who you are, but you may not do this
+    );
+  }
+  return handler.fetch(request, {
+    // The token itself stays out: tools need to know who is calling, not hold the key.
+    authInfo: { token: "", clientId: String(claims.azp), scopes: [], extra: { caller } },
+  });
+}
 
 // Every HTTP request to the Worker arrives here.
 export default {
-  fetch(request, env, ctx) {
-    return handler(request, env, ctx);
+  async fetch(request, env) {
+    const { pathname } = new URL(request.url);
+
+    // 1. The pages a person sees: /sign-in, /select-company and /consent.
+    const page = renderPage(pathname);
+    if (page) return page;
+
+    const auth = createAuth({
+      database: env.AUTH_DB,
+      baseURL: env.BETTER_AUTH_URL,
+      secret: env.BETTER_AUTH_SECRET,
+    });
+
+    // 2. The sign-in server, and the /.well-known/ documents that tell
+    //    Claude and ChatGPT where to find it.
+    if (pathname.startsWith("/api/auth/") || pathname.startsWith("/.well-known/")) return auth.handler(request);
+
+    // 3. The MCP server, behind the lock. Without a valid token, requireMcpAuth
+    //    answers 401 and says where to sign in, and serveMcp never runs.
+    if (pathname === "/mcp") {
+      const locked = requireMcpAuth(auth, (req, claims) => serveMcp(req, claims, env), {
+        resource: `${env.BETTER_AUTH_URL}/mcp`,
+      });
+      return locked(request);
+    }
+
+    return new Response("Not Found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;

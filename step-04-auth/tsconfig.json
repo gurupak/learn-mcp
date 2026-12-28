@@ -8,6 +8,7 @@
     "moduleResolution": "bundler",
     "types": [
       "node",
+      "vite/client",
       "@cloudflare/vitest-plugin/types"
     ],
     "strict": true,
