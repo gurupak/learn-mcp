@@ -21,16 +21,19 @@ async function send(path: string, body?: object, cookie = "") {
   return response;
 }
 
-// Does what Claude and a person do together: register the app, create an
-// account, allow the app, and swap the one-time code for a token.
-export async function connect(name: string) {
+// Does what Claude and a person do together: register the app, create an account
+// (or sign in to an existing one), allow the app, and swap the one-time code for a token.
+export async function connect(name: string, { existing = false } = {}) {
   const app = (await (
     await send("/api/auth/oauth2/register", { client_name: "Test app", redirect_uris: [redirect_uri], token_endpoint_auth_method: "none", application_type: "native" })
   ).json()) as { client_id: string };
 
-  const signUp = await send("/api/auth/sign-up/email", { name, email: `${name}@example.com`, password: "a-long-test-password" });
-  const { user } = (await signUp.json()) as { user: { id: string } };
-  const cookie = signUp.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const account = { email: `${name}@example.com`, password: "a-long-test-password" };
+  const signIn = existing
+    ? await send("/api/auth/sign-in/email", account)
+    : await send("/api/auth/sign-up/email", { ...account, name });
+  const { user } = (await signIn.json()) as { user: { id: string } };
+  const cookie = signIn.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 
   // PKCE: the app proves at the end that it is the same app that started.
   const verifier = crypto.randomUUID() + crypto.randomUUID();

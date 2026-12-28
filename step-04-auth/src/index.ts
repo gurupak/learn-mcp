@@ -1,9 +1,10 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
+import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { createAuth } from "./auth";
-import { type Caller, findCaller } from "./identity";
+import { type Caller, findCaller, listMembers } from "./identity";
 import { NOTE_KINDS, deleteNote, getNote, listNotes, saveNote } from "./notes";
 import { renderPage } from "./pages";
 
@@ -17,6 +18,7 @@ const noteSummarySchema = z.object({
   createdAt: z.string(),
 });
 const noteSchema = noteSummarySchema.extend({ body: z.string() });
+const memberSchema = z.object({ name: z.string(), email: z.string(), role: z.string() });
 
 // A tool error the model can act on: what went wrong and what to do next.
 // isError: true tells the client the call failed, without crashing anything.
@@ -54,7 +56,7 @@ function createServer(caller: Caller): McpServer {
       description:
         "Note, jot down or log something about a customer account in the Stockroom sales notes, " +
         "such as a call with a customer, a meeting, what they asked for and by when. " +
-        "These notes are shared business records, kept outside the chat. " +
+        "These notes are business records, kept outside the chat, and only the signed-in user can see them. " +
         "Returns the new note's ID. To read notes that already exist, use list_notes or get_note instead.",
       inputSchema: z.object({
         title: z.string().trim().min(1).max(120).describe('A short headline, e.g. "Call with Ali at Karachi Foods"'),
@@ -74,7 +76,7 @@ function createServer(caller: Caller): McpServer {
     async ({ title, body, kind }) => {
       let note;
       try {
-        note = await saveNote({ title, body, kind });
+        note = await saveNote(caller, { title, body, kind });
       } catch (err) {
         return storageError("save the note", err);
       }
@@ -94,7 +96,7 @@ function createServer(caller: Caller): McpServer {
     {
       title: "List customer account notes",
       description:
-        "List the customer account notes saved in the Stockroom sales notes, as short summaries (ID, title, kind and when it was created), up to `limit` at a time. " +
+        "List the signed-in user's own customer account notes saved in the Stockroom sales notes, as short summaries (ID, title, kind and when it was created), up to `limit` at a time. " +
         "Does not return the note text: use get_note with an ID for that. " +
         "If the result includes a next_cursor, pass it back as `cursor` to get the next page.",
       inputSchema: z.object({
@@ -112,7 +114,7 @@ function createServer(caller: Caller): McpServer {
     async ({ limit, cursor }) => {
       let page;
       try {
-        page = await listNotes(limit, cursor);
+        page = await listNotes(caller, limit, cursor);
       } catch (err) {
         // The most likely cause with a cursor is an old or made-up one.
         if (cursor) return toolError("That cursor isn't valid any more. Call list_notes without a cursor to start from the first page.");
@@ -143,7 +145,7 @@ function createServer(caller: Caller): McpServer {
     async ({ id }) => {
       let note;
       try {
-        note = await getNote(id);
+        note = await getNote(caller, id);
       } catch (err) {
         return storageError("read the note", err);
       }
@@ -182,7 +184,7 @@ function createServer(caller: Caller): McpServer {
     async ({ id }) => {
       let deleted;
       try {
-        deleted = await deleteNote(id);
+        deleted = await deleteNote(caller, id);
       } catch (err) {
         return storageError("delete the note", err);
       }
@@ -192,6 +194,34 @@ function createServer(caller: Caller): McpServer {
       return {
         content: [{ type: "text", text: `Deleted note ${deleted.id}: "${deleted.title}".` }],
         structuredContent: { deleted: summary },
+      };
+    },
+  );
+
+  // list_company_members: only for admins.
+  // It takes no input: a company ID typed by the model could be anyone's.
+  server.registerTool(
+    "list_company_members",
+    {
+      title: "List company members",
+      description:
+        "List the people in the signed-in user's company, with their name, email and role. " +
+        "Only a company admin may use this.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ members: z.array(memberSchema) }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async () => {
+      // Check the role here, inside the tool. Hiding a tool from a list
+      // doesn't stop someone from calling it by name.
+      if (caller.role !== "admin") {
+        return toolError("403 Forbidden: only a company admin can list the members. Ask an admin of your company.");
+      }
+      const members = await listMembers(caller, env.AUTH_DB);
+      const lines = members.map((m) => `- ${m.name} (${m.email}): ${m.role}`);
+      return {
+        content: [{ type: "text", text: `${members.length} member(s):\n${lines.join("\n")}` }],
+        structuredContent: { members },
       };
     },
   );
@@ -206,7 +236,7 @@ function createServer(caller: Caller): McpServer {
       // resources/list: which notes can be attached. Only the first 50 here;
       // the template still lets a client read ANY note by its ID.
       list: async () => {
-        const { notes } = await listNotes(50);
+        const { notes } = await listNotes(caller, 50);
         return {
           resources: notes.map((n) => ({
             uri: `note://${n.id}`,
@@ -226,7 +256,7 @@ function createServer(caller: Caller): McpServer {
     // hands us the {id} part in `variables`.
     async (uri, variables) => {
       const parsed = noteId.safeParse(variables.id);
-      const note = parsed.success ? await getNote(parsed.data) : null;
+      const note = parsed.success ? await getNote(caller, parsed.data) : null;
       // A missing note is a protocol error here (resources have no isError).
       if (!note) throw new ResourceNotFoundError(uri.href, `No note at ${uri.href}. List the resources to see which notes exist.`);
       return {
@@ -298,7 +328,7 @@ const handler = createMcpHandler(
 
 // Runs only after requireMcpAuth has checked the token: signed by us, not
 // expired, and made for this server. `claims` is what the token says.
-async function serveMcp(request: Request, claims: Record<string, unknown>, env: Env): Promise<Response> {
+async function serveMcp(request: Request, claims: Record<string, unknown>): Promise<Response> {
   const caller = await findCaller(claims, env.AUTH_DB);
   if (!caller) {
     return Response.json(
@@ -314,7 +344,7 @@ async function serveMcp(request: Request, claims: Record<string, unknown>, env: 
 
 // Every HTTP request to the Worker arrives here.
 export default {
-  async fetch(request, env) {
+  async fetch(request) {
     const { pathname } = new URL(request.url);
 
     // 1. The pages a person sees: /sign-in, /select-company and /consent.
@@ -334,7 +364,7 @@ export default {
     // 3. The MCP server, behind the lock. Without a valid token, requireMcpAuth
     //    answers 401 and says where to sign in, and serveMcp never runs.
     if (pathname === "/mcp") {
-      const locked = requireMcpAuth(auth, (req, claims) => serveMcp(req, claims, env), {
+      const locked = requireMcpAuth(auth, (req, claims) => serveMcp(req, claims), {
         resource: `${env.BETTER_AUTH_URL}/mcp`,
       });
       return locked(request);

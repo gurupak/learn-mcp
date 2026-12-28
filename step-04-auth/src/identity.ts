@@ -22,3 +22,18 @@ export async function findCaller(claims: Record<string, unknown>, db: D1Database
 
   return member && { userId, orgId, role: member.role };
 }
+
+// The people in the caller's own company. JOIN connects each membership row to
+// the person it belongs to; WHERE keeps only this company.
+export async function listMembers(caller: Caller, db: D1Database) {
+  const { results } = await db
+    .prepare(
+      `SELECT user.name, user.email, member.role
+       FROM member JOIN user ON user.id = member.userId
+       WHERE member.organizationId = ?
+       ORDER BY user.name LIMIT 100`,
+    )
+    .bind(caller.orgId)
+    .all<{ name: string; email: string; role: string }>();
+  return results;
+}
