@@ -9,8 +9,8 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       config: true,
-      // Tests use their own throwaway secret, never the real one.
-      miniflare: { bindings: { BETTER_AUTH_SECRET: "a-test-only-secret-of-32-characters!" } },
+      // Tests use a new random secret on every run, never the real one.
+      miniflare: { bindings: { BETTER_AUTH_SECRET: crypto.randomUUID() } },
     }),
   ],
 });
