@@ -10,7 +10,8 @@
     "typecheck": "cf workers types && tsc",
     "test": "vitest run",
     "migrate": "node --env-file=.dev.vars scripts/migrate.ts",
-    "migrate:live": "node --env-file=.dev.vars.live scripts/migrate.ts"
+    "migrate:live": "node --env-file=.dev.vars.live scripts/migrate.ts",
+    "copy-demo:live": "node --env-file=.dev.vars.live scripts/copy-demo.ts"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.32",

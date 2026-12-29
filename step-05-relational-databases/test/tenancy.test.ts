@@ -1,5 +1,6 @@
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
+import { ask, useTool } from "./ask";
 import { connect, createTables } from "./sign-in";
 
 type Person = Awaited<ReturnType<typeof connect>>;
@@ -21,67 +22,7 @@ beforeAll(async () => {
   sana = await connect("sana", { existing: true });
 });
 
-// Sends one MCP request as this person.
-async function ask(person: Person, method: string, params: Record<string, unknown> = {}) {
-  const name = params.name ?? params.uri;
-  const response = await exports.default!.fetch("http://localhost/mcp", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      authorization: `Bearer ${person.token}`,
-      "mcp-protocol-version": "2026-07-28",
-      "mcp-method": method,
-      ...(name ? { "mcp-name": String(name) } : {}),
-      host: "localhost",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method,
-      params: {
-        ...params,
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-          "io.modelcontextprotocol/clientCapabilities": {},
-        },
-      },
-    }),
-  });
-  // any: each method has its own result shape, and we only check a few fields.
-  return (await response.json()) as { result?: any; error?: { code: number } };
-}
-
-const useTool = async (person: Person, name: string, args: Record<string, unknown> = {}) =>
-  (await ask(person, "tools/call", { name, arguments: args })).result;
-
-const addNote = async (person: Person, title: string): Promise<string> =>
-  (await useTool(person, "create_note", { title, body: `Written for the test: ${title}` })).structuredContent.note.id;
-
-const titlesOf = async (person: Person): Promise<string[]> =>
-  (await useTool(person, "list_notes")).structuredContent.notes.map((n: { title: string }) => n.title);
-
-describe("step 05 notes stay with their owner", () => {
-  it("hides a note from another company, even from someone who knows its ID", async () => {
-    const id = await addNote(aisha, "Aisha's price list");
-
-    expect(await titlesOf(bilal)).not.toContain("Aisha's price list");
-    expect((await useTool(bilal, "get_note", { id })).isError).toBe(true);
-    expect((await useTool(bilal, "delete_note", { id })).isError).toBe(true);
-    expect((await ask(bilal, "resources/read", { uri: `note://${id}` })).error?.code).toBe(-32602);
-    const attachable = (await ask(bilal, "resources/list")).result.resources.map((r: { uri: string }) => r.uri);
-    expect(attachable).not.toContain(`note://${id}`);
-
-    // Aisha still has it, so Bilal's delete really did nothing.
-    expect(await titlesOf(aisha)).toContain("Aisha's price list");
-  });
-
-  it("hides a note from a colleague in the same company", async () => {
-    const id = await addNote(sana, "Sana's draft");
-    expect(await titlesOf(bilal)).not.toContain("Sana's draft");
-    expect((await useTool(bilal, "get_note", { id })).isError).toBe(true);
-  });
-
+describe("step 05 tools", () => {
   it("never lets the model choose a company or a user", async () => {
     const { result } = await ask(aisha, "tools/list");
     for (const tool of result.tools) {

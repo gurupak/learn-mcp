@@ -13,13 +13,8 @@ export default defineConfig(({ mode }) => ({
 			enabled: true,
 		},
 		env: {
-			// Workers KV for the old notes tools. Sales data replaces them later in
-			// this step, so this id is only a placeholder for local runs.
-			NOTES: bindings.kv({
-				id: "notes-kv-removed-later-in-step-05",
-			}),
 			// D1: step 05's own sign-in database (learn-mcp-step-05-auth).
-			// It holds only auth data (users, companies, sessions), never notes.
+			// It holds only auth data (users, companies, sessions), never sales.
 			AUTH_DB: bindings.d1({
 				id: "90e98bd7-f668-4bdc-995d-5210aa415974",
 			}),
@@ -30,6 +25,8 @@ export default defineConfig(({ mode }) => ({
 			// Only the NAME of the secret. The value lives in .dev.vars on your
 			// computer, and in a Worker secret when deployed.
 			BETTER_AUTH_SECRET: bindings.secret(),
+			// The Neon connection string. It holds a password, so it is a secret too.
+			DATABASE_URL: bindings.secret(),
 		},
 	},
 }));
