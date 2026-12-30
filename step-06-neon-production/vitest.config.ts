@@ -18,8 +18,12 @@ export default defineConfig({
         bindings: {
           // Tests use a new random secret on every run, never the real one.
           BETTER_AUTH_SECRET: crypto.randomUUID(),
-          // Tests read their own database, never the one with your data.
-          DATABASE_URL: testDatabaseUrl(),
+          // Only the tests know the owner. They use it to add test data.
+          OWNER_DATABASE_URL: testDatabaseUrl("DATABASE_URL"),
+        },
+        // The Worker under test logs in as the connector, to the test database.
+        hyperdrives: {
+          HYPERDRIVE: testDatabaseUrl("CONNECTOR_DATABASE_URL"),
         },
       },
     }),

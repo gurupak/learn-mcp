@@ -1,6 +1,8 @@
-# Copy this file to .dev.vars and put a real value there. Git ignores .dev.vars.
+# Copy this file to .dev.vars and put real values there. Git ignores .dev.vars.
 # To make a value, run: openssl rand -base64 32
 BETTER_AUTH_SECRET=replace-me
-# Neon connection string (direct, not pooled). In .dev.vars use the dev branch.
-# In .dev.vars.live use the step-06 branch. It holds a password: never commit it.
+# The OWNER's Neon connection string (direct, not pooled). Only the scripts use it.
+# In .dev.vars use the step-06-dev branch. In .dev.vars.live use the step-06 branch.
 DATABASE_URL=postgresql://user:password@host/neondb?sslmode=verify-full
+# The Worker's limited login. "npm run connector" writes this line for you.
+CONNECTOR_DATABASE_URL=postgresql://connector:password@host/neondb?sslmode=verify-full

@@ -17,8 +17,8 @@ beforeAll(async () => {
   const companyOf = async (person: Person) =>
     (await env.AUTH_DB.prepare("SELECT organizationId FROM member WHERE userId = ?").bind(person.userId).first<string>("organizationId"))!;
 
-  // The tools can only read, so the test data needs its own connection.
-  const db = new Client({ connectionString: env.DATABASE_URL });
+  // The connector may not add customers or products, so the owner adds the test data.
+  const db = new Client({ connectionString: env.OWNER_DATABASE_URL });
   db.on("error", (error) => console.error("Test connection:", error.message));
   await db.connect();
   const statements = copyDemo.replace(/--.*/g, "").split(";").map((sql) => sql.trim()).filter(Boolean);

@@ -1,15 +1,11 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
 
-// Opens a connection to Neon, does some work with it, and always closes it again.
-// A Worker keeps nothing between requests, so every tool call opens its own.
+// Opens a connection, does some work inside one transaction, and always closes it again.
 export async function withDatabase<Result>(work: (db: Client) => Promise<Result>): Promise<Result> {
-  const db = new Client({
-    connectionString: env.DATABASE_URL,
-    // Our tools only read. With this setting Postgres itself refuses any write,
-    // even if we make a mistake in a query one day.
-    options: "-c default_transaction_read_only=on",
-  });
+  // Hyperdrive keeps real connections to Neon open and lends us one, so this is fast.
+  // Its connection string is made for this Worker only: we never see Neon's password.
+  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
   // A dropped connection is logged here instead of crashing the request.
   // Closing it ourselves also reports "socket closed", and that one is not a problem.
   let closing = false;
@@ -19,7 +15,16 @@ export async function withDatabase<Result>(work: (db: Client) => Promise<Result>
 
   await db.connect();
   try {
-    return await work(db);
+    // The connection is shared, so a setting must not stay behind on it.
+    // READ ONLY ends with the transaction. Postgres refuses any write until then.
+    await db.query("BEGIN READ ONLY");
+    const result = await work(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (error) {
+    // Undo everything. If the connection itself is gone, there is nothing left to undo.
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
   } finally {
     closing = true;
     await db.end();

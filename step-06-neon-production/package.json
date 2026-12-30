@@ -11,6 +11,8 @@
     "test": "vitest run",
     "migrate": "node --env-file=.dev.vars scripts/migrate.ts",
     "migrate:live": "node --env-file=.dev.vars.live scripts/migrate.ts",
+    "connector": "node scripts/connector-password.ts .dev.vars",
+    "connector:live": "node scripts/connector-password.ts .dev.vars.live",
     "copy-demo:live": "node --env-file=.dev.vars.live scripts/copy-demo.ts"
   },
   "dependencies": {
