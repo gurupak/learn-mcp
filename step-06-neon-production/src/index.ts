@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { createAuth } from "./auth";
 import { COMPARISON_NAMES, compareDesigns, comparisonSchema } from "./compare";
+import { createOrder, createdOrderSchema, newOrderSchema, OrderProblem } from "./create-order";
 import { type Caller, findCaller, listMembers } from "./identity";
 import { cursorSchema, listOrders, orderSchema } from "./orders";
 import { renderPage } from "./pages";
@@ -175,6 +176,37 @@ function createServer(caller: Caller): McpServer {
         return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: summary };
       } catch (err) {
         return databaseError("summarize the sales", err);
+      }
+    },
+  );
+
+  // create_order: the only tool that writes. The prices come from the price list, never from the model.
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create an order",
+      description:
+        "Save a new order for a customer of the signed-in user's own company. " +
+        "Call it only when the user has clearly asked for the order and named the customer, the products and the quantities. " +
+        "Each product is saved at today's price from the company's price list. If the user names another price or a discount, " +
+        "don't call the tool yet: tell them that prices come from the price list, and ask whether to go on. " +
+        "The customer and the products must already exist. Nothing is saved if any part of the order is wrong.",
+      inputSchema: newOrderSchema,
+      outputSchema: createdOrderSchema,
+      // It adds and never changes or deletes, so it isn't destructive. Calling it twice makes two orders.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (newOrder) => {
+      try {
+        const order = await createOrder(caller, newOrder);
+        const lines = order.items.map((i) => `- ${i.product}: ${i.quantity} x ${i.unit_price}`);
+        const text = `Saved order #${order.order_id} for ${order.customer}, ${order.order_date}:\n${lines.join("\n")}\nTotal: ${order.total} rupees`;
+        return { content: [{ type: "text", text }], structuredContent: order };
+      } catch (err) {
+        if (err instanceof OrderProblem) return toolError(`Nothing was saved. ${err.message}`);
+        console.error("Neon failed while trying to create an order:", err);
+        // The connection may have broken just after saving, so a blind retry could make a second order.
+        return toolError("The sales database didn't answer, so it isn't sure that the order was saved. Check with list_orders before you try again.");
       }
     },
   );
