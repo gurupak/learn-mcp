@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { withDatabase } from "./db";
+import { forTenant } from "./db";
 import type { Caller } from "./identity";
 
 export const orderSchema = z.object({
@@ -40,7 +40,7 @@ const LIST_ORDERS = `
 
 export async function listOrders(caller: Caller, { from, to, customer, product, limit }: OrderFilters, cursor?: string) {
   const [afterDate, afterId] = cursor?.split("_") ?? [];
-  const { rows } = await withDatabase((db) =>
+  const { rows } = await forTenant(caller, (db) =>
     // Ask for one order more than we show, to know whether there is a next page.
     db.query<z.infer<typeof orderSchema>>(LIST_ORDERS, [caller.orgId, from, to, customer, product, afterDate, afterId, limit + 1]),
   );

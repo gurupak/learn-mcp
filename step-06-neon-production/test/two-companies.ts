@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import copyDemo from "../db/copy_demo_company.sql?raw";
+import { copyDemoInto } from "../scripts/run-copy";
 import { connect, createTables } from "./sign-in";
 
 export type Person = Awaited<ReturnType<typeof connect>>;
@@ -13,19 +14,26 @@ export async function twoCompanies() {
   const companyOf = async (person: Person) =>
     (await env.AUTH_DB.prepare("SELECT organizationId FROM member WHERE userId = ?").bind(person.userId).first<string>("organizationId"))!;
 
+  const aishasCompany = await companyOf(aisha);
+  const bilalsCompany = await companyOf(bilal);
+
   // The connector may not add customers or products, so the owner adds the test data.
   const db = new Client({ connectionString: env.OWNER_DATABASE_URL });
-  db.on("error", (error) => console.error("Test connection:", error.message));
+  db.on("error", () => {}); // closing reports "socket closed", which is not a problem
   await db.connect();
-  const statements = copyDemo.replace(/--.*/g, "").split(";").map((sql) => sql.trim()).filter(Boolean);
-  for (const sql of statements) await db.query(sql, [await companyOf(aisha)]);
-
-  const org = await companyOf(bilal);
-  await db.query("INSERT INTO customers VALUES ($1, 1, 'Bilal Shop', 'shop@bilal.example', 'Sialkot')", [org]);
-  await db.query("INSERT INTO categories VALUES ($1, 1, 'Sports')", [org]);
-  await db.query("INSERT INTO products VALUES ($1, 1, 1, 'Football', 1500)", [org]);
-  await db.query("INSERT INTO orders VALUES ($1, 1, 1, '2026-12-01')", [org]);
-  await db.query("INSERT INTO order_items VALUES ($1, 1, 1, 2, 1500)", [org]);
+  await copyDemoInto(db, copyDemo, aishasCompany);
+  await addOneSale(db, bilalsCompany);
   await db.end();
-  return { aisha, bilal };
+  return { aisha, bilal, aishasCompany, bilalsCompany };
+}
+
+// One customer, one product and one order of 3000 rupees.
+export async function addOneSale(db: Client, company: string) {
+  // false: keep this company for the whole connection, because only the test uses it.
+  await db.query("SELECT set_config('app.tenant_id', $1, false)", [company]);
+  await db.query("INSERT INTO customers VALUES ($1, 1, 'Bilal Shop', 'shop@bilal.example', 'Sialkot')", [company]);
+  await db.query("INSERT INTO categories VALUES ($1, 1, 'Sports')", [company]);
+  await db.query("INSERT INTO products VALUES ($1, 1, 1, 'Football', 1500)", [company]);
+  await db.query("INSERT INTO orders VALUES ($1, 1, 1, '2026-12-01')", [company]);
+  await db.query("INSERT INTO order_items VALUES ($1, 1, 1, 2, 1500)", [company]);
 }

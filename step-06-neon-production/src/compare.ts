@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { withDatabase } from "./db";
+import { forTenant } from "./db";
 import type { Caller } from "./identity";
 
 // The same question, asked once of the old spreadsheet and once of the five tables.
@@ -50,7 +50,7 @@ export const comparisonSchema = z.object({
 });
 
 export async function compareDesigns(caller: Caller, question: Comparison): Promise<z.infer<typeof comparisonSchema>> {
-  return withDatabase(async (db) => {
+  return forTenant(caller, async (db) => {
     const { rows } = await db.query(COMPARISONS[question] + SIDE_BY_SIDE, [caller.orgId]);
     const found = (await db.query(PROBLEMS, [caller.orgId])).rows[0];
 

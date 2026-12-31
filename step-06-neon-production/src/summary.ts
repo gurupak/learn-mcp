@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { withDatabase } from "./db";
+import { forTenant } from "./db";
 import type { Caller } from "./identity";
 import { SALES } from "./questions";
 
@@ -18,7 +18,7 @@ export const summaryRowSchema = z.object({ name: z.string(), orders: z.number(),
 // Postgres adds up every sale and sends back only the totals, so the model gets a few rows, not thousands.
 export async function summarizeSales(caller: Caller, groupBy: Group, from: string, to: string, limit: number) {
   const { name, order } = GROUPS[groupBy];
-  const { rows } = await withDatabase((db) =>
+  const { rows } = await forTenant(caller, (db) =>
     db.query<z.infer<typeof summaryRowSchema> & { total: number }>(
       `${SALES}
        SELECT ${name} AS name, count(DISTINCT order_id)::int AS orders, sum(quantity)::int AS units,

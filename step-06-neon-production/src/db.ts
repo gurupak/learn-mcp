@@ -1,9 +1,12 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
+import type { Caller } from "./identity";
 
-// Opens a connection, does some work inside one transaction, and always closes it again.
+// The only way to the sales data. It opens a connection, tells Postgres which company is asking,
+// does some work inside one transaction, and always closes the connection again.
 // A tool can only write if it asks for "READ WRITE".
-export async function withDatabase<Result>(
+export async function forTenant<Result>(
+  caller: Caller,
   work: (db: Client) => Promise<Result>,
   mode: "READ ONLY" | "READ WRITE" = "READ ONLY",
 ): Promise<Result> {
@@ -22,6 +25,9 @@ export async function withDatabase<Result>(
     // The connection is shared, so a setting must not stay behind on it.
     // The mode ends with the transaction. In READ ONLY, Postgres refuses any write.
     await db.query(`BEGIN ${mode}`);
+    // The company comes from the verified token. true: only for this transaction, so the
+    // next request that borrows this connection starts with no company, and sees nothing.
+    await db.query("SELECT set_config('app.tenant_id', $1, true)", [caller.orgId]);
     const result = await work(db);
     await db.query("COMMIT");
     return result;

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { withDatabase } from "./db";
+import { forTenant } from "./db";
 import type { Caller } from "./identity";
 
 // Every question reads from this one list of sales. It is the ONLY place that joins the
@@ -60,7 +60,7 @@ export const QUESTION_NAMES = Object.keys(QUESTIONS) as [Question, ...Question[]
 export const rowSchema = z.record(z.string(), z.union([z.string(), z.number()]));
 
 export async function answerQuestion(caller: Caller, question: Question, from: string, to: string, limit: number) {
-  const { rows } = await withDatabase((db) =>
+  const { rows } = await forTenant(caller, (db) =>
     // Ask for one row more than we show, to know whether there are more.
     db.query(`${SALES} ${QUESTIONS[question]} LIMIT $4`, [caller.orgId, from, to, limit + 1]),
   );

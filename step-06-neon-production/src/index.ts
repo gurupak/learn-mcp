@@ -22,11 +22,17 @@ function toolError(text: string) {
   return { isError: true as const, content: [{ type: "text" as const, text }] };
 }
 
+// A Postgres error can quote a whole row ("Failing row contains ..."), and a customer's data
+// doesn't belong in our logs. So we log only its code and the name of the rule that failed.
+function logDatabaseError(action: string, err: unknown) {
+  const { code, constraint, message } = err as { code?: string; constraint?: string; message?: string };
+  console.error(`Neon failed while trying to ${action}: ${code ?? message} ${constraint ?? ""}`);
+}
+
 // Neon is a network service, so a query can fail (a timeout, an outage).
-// The full error goes to our logs for us; the model gets a short, safe message
-// with no SQL, address or internal details in it.
+// The model gets a short, safe message with no SQL, address or internal details in it.
 function databaseError(action: string, err: unknown) {
-  console.error(`Neon failed while trying to ${action}:`, err);
+  logDatabaseError(action, err);
   return toolError(`Couldn't ${action} because the sales database didn't respond. Try again in a moment.`);
 }
 
@@ -57,7 +63,7 @@ function createServer(caller: Caller): McpServer {
     },
     async () => {
       try {
-        const tables = await describeTables();
+        const tables = await describeTables(caller);
         const lines = tables.map(
           (t) => `${t.table}\n  columns: ${t.columns.map((c) => `${c.name} (${c.type})`).join(", ")}\n  keys: ${t.keys.join("; ")}`,
         );
@@ -204,7 +210,7 @@ function createServer(caller: Caller): McpServer {
         return { content: [{ type: "text", text }], structuredContent: order };
       } catch (err) {
         if (err instanceof OrderProblem) return toolError(`Nothing was saved. ${err.message}`);
-        console.error("Neon failed while trying to create an order:", err);
+        logDatabaseError("create an order", err);
         // The connection may have broken just after saving, so a blind retry could make a second order.
         return toolError("The sales database didn't answer, so it isn't sure that the order was saved. Check with list_orders before you try again.");
       }

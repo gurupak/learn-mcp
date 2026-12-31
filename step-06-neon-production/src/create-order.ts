@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { withDatabase } from "./db";
+import { forTenant } from "./db";
 import type { Caller } from "./identity";
 
 // What the model may send. There is no company and no price here, and strictObject
@@ -35,7 +35,7 @@ export async function createOrder(caller: Caller, order: z.infer<typeof newOrder
   if (new Set(names).size < names.length) throw new OrderProblem("A product is listed twice. List it once, with the full quantity.");
 
   // Everything below is one transaction: any error undoes all of it.
-  return withDatabase(async (db) => {
+  return forTenant(caller, async (db) => {
     // 1. Find the customer, in the caller's own company only.
     const customers = await db.query<{ customer_id: number; name: string; email: string }>(
       "SELECT customer_id, name, email FROM customers WHERE org_id = $1 AND lower($2) IN (lower(name), lower(email)) LIMIT 10",

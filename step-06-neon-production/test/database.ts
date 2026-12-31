@@ -4,30 +4,44 @@ import { execFileSync } from "node:child_process";
 import { Client } from "pg";
 
 export const TEST_DATABASE = "step_06_test";
+// A copy with row-level security switched off, only for test/queries.test.ts.
+export const OPEN_DATABASE = "step_06_test_open";
 
 // The same address and password as in .dev.vars, with another database name at the end.
 //   DATABASE_URL            the owner: makes the tables and adds the test data
 //   CONNECTOR_DATABASE_URL  the Worker's limited login
-export function testDatabaseUrl(name: "DATABASE_URL" | "CONNECTOR_DATABASE_URL"): string {
+export function testDatabaseUrl(name: "DATABASE_URL" | "CONNECTOR_DATABASE_URL", database = TEST_DATABASE): string {
   process.loadEnvFile(".dev.vars");
   const url = new URL(process.env[name]!);
-  url.pathname = TEST_DATABASE;
+  url.pathname = database;
   return url.href;
 }
 
-async function run(...statements: string[]) {
-  const client = new Client({ connectionString: process.env.DATABASE_URL });
+async function run(url: string, ...statements: string[]) {
+  const client = new Client({ connectionString: url });
   await client.connect();
   for (const sql of statements) await client.query(sql);
   await client.end();
 }
 
+const remove = [TEST_DATABASE, OPEN_DATABASE].map((name) => `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+
 export async function setup() {
   const url = testDatabaseUrl("DATABASE_URL");
-  await run(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`, `CREATE DATABASE ${TEST_DATABASE}`);
+  await run(process.env.DATABASE_URL!, ...remove, `CREATE DATABASE ${TEST_DATABASE}`);
   execFileSync("node", ["scripts/migrate.ts"], { env: { ...process.env, DATABASE_URL: url }, stdio: "inherit" });
+
+  await run(process.env.DATABASE_URL!, `CREATE DATABASE ${OPEN_DATABASE} TEMPLATE ${TEST_DATABASE}`);
+  await run(
+    testDatabaseUrl("DATABASE_URL", OPEN_DATABASE),
+    `DO $$ DECLARE t regclass; BEGIN
+       FOR t IN SELECT polrelid::regclass FROM pg_policy LOOP
+         EXECUTE format('ALTER TABLE %s DISABLE ROW LEVEL SECURITY', t);
+       END LOOP;
+     END $$`,
+  );
 }
 
 export async function teardown() {
-  await run(`DROP DATABASE IF EXISTS ${TEST_DATABASE} WITH (FORCE)`);
+  await run(process.env.DATABASE_URL!, ...remove);
 }

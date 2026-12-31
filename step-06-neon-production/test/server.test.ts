@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { withDatabase } from "../src/db";
+import { forTenant } from "../src/db";
 import { useTool } from "./ask";
 import { connect, createTables } from "./sign-in";
 
@@ -24,14 +24,16 @@ describe("step 06 describe_schema", () => {
 });
 
 describe("step 06 database connection", () => {
+  const caller = { userId: "test", orgId: "demo-company", role: "admin" };
+
   it("can't change anything", async () => {
-    const attempt = withDatabase((db) => db.query("DELETE FROM order_items"));
+    const attempt = forTenant(caller, (db) => db.query("DELETE FROM order_items"));
     await expect(attempt).rejects.toThrow("read-only transaction");
   });
 
   it("closes without reporting a lost connection", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    await withDatabase((db) => db.query("SELECT 1"));
+    await forTenant(caller, (db) => db.query("SELECT 1"));
     await new Promise((resolve) => setTimeout(resolve, 500)); // the message would come a moment later
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
