@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { Client } from "pg";
 
 export const TEST_DATABASE = "step_06_test";
-// A copy with row-level security switched off, only for test/queries.test.ts.
+// A second one with row-level security switched off, only for test/queries.test.ts.
 export const OPEN_DATABASE = "step_06_test_open";
 
 // The same address and password as in .dev.vars, with another database name at the end.
@@ -27,11 +27,13 @@ async function run(url: string, ...statements: string[]) {
 const remove = [TEST_DATABASE, OPEN_DATABASE].map((name) => `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 
 export async function setup() {
-  const url = testDatabaseUrl("DATABASE_URL");
-  await run(process.env.DATABASE_URL!, ...remove, `CREATE DATABASE ${TEST_DATABASE}`);
-  execFileSync("node", ["scripts/migrate.ts"], { env: { ...process.env, DATABASE_URL: url }, stdio: "inherit" });
+  await run(process.env.DATABASE_URL!, ...remove);
+  for (const name of [TEST_DATABASE, OPEN_DATABASE]) {
+    const url = testDatabaseUrl("DATABASE_URL", name);
+    await run(process.env.DATABASE_URL!, `CREATE DATABASE ${name}`);
+    execFileSync("node", ["scripts/migrate.ts"], { env: { ...process.env, DATABASE_URL: url }, stdio: "inherit" });
+  }
 
-  await run(process.env.DATABASE_URL!, `CREATE DATABASE ${OPEN_DATABASE} TEMPLATE ${TEST_DATABASE}`);
   await run(
     testDatabaseUrl("DATABASE_URL", OPEN_DATABASE),
     `DO $$ DECLARE t regclass; BEGIN
