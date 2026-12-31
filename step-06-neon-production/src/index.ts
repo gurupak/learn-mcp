@@ -6,9 +6,11 @@ import { z } from "zod";
 import { createAuth } from "./auth";
 import { COMPARISON_NAMES, compareDesigns, comparisonSchema } from "./compare";
 import { type Caller, findCaller, listMembers } from "./identity";
+import { cursorSchema, listOrders, orderSchema } from "./orders";
 import { renderPage } from "./pages";
 import { QUESTION_NAMES, answerQuestion, rowSchema } from "./questions";
 import { describeTables, tableSchema } from "./schema";
+import { GROUP_NAMES, summarizeSales, summaryRowSchema } from "./summary";
 
 // The shape of one person in list_company_members' structuredContent.
 const memberSchema = z.object({ name: z.string(), email: z.string(), role: z.string() });
@@ -26,6 +28,11 @@ function databaseError(action: string, err: unknown) {
   console.error(`Neon failed while trying to ${action}:`, err);
   return toolError(`Couldn't ${action} because the sales database didn't respond. Try again in a moment.`);
 }
+
+// Two inputs that several tools share. Leaving them out means all time.
+const fromDate = z.iso.date().default("2000-01-01").describe("First day to include, like 2026-11-01. Leave out for all time.");
+const toDate = z.iso.date().default("2099-12-31").describe("Last day to include, like 2026-11-30. Leave out for all time.");
+const wrongDates = (from: string, to: string) => toolError(`The first day (${from}) is after the last day (${to}). Swap them and try again.`);
 
 // The factory: builds a brand-new MCP server for ONE request.
 // No data lives here between requests: the sales data lives in Neon.
@@ -67,28 +74,26 @@ function createServer(caller: Caller): McpServer {
     {
       title: "Answer a sales question",
       description:
-        "Answer a question about the signed-in user's own company's sales, such as revenue, best customers or prices. Pick the closest question:\n" +
-        "- monthly_revenue: revenue for each month (a month with no sales is left out)\n" +
-        "- top_products: products by revenue, with units sold\n" +
-        "- best_customers: who bought the most\n" +
+        "Answer a question about the signed-in user's own company's sales, such as prices, quiet customers or the average order. Pick the closest question:\n" +
         "- revenue_by_category, revenue_by_city: revenue split by category, or by the customer's current city\n" +
         "- average_order_value: number of orders and their average value\n" +
         "- recent_orders: the newest orders\n" +
         "- quiet_customers: customers with no order in the last 60 days of the period\n" +
         "- price_changes: products sold at more than one price\n" +
         "- product_prices: today's price list, most expensive first (ignores the dates)\n" +
+        "For totals by month, product or customer use get_sales_summary. To look through orders use list_orders. " +
         "Amounts are in Pakistani rupees. Stock levels are not in this database.",
       inputSchema: z.object({
         question: z.enum(QUESTION_NAMES).describe("Which question to answer"),
-        from: z.iso.date().default("2000-01-01").describe("First day to include, like 2026-11-01. Leave out for all time."),
-        to: z.iso.date().default("2099-12-31").describe("Last day to include, like 2026-11-30. Leave out for all time."),
+        from: fromDate,
+        to: toDate,
         limit: z.number().int().min(1).max(50).default(20).describe("How many rows to return (1 to 50)"),
       }),
       outputSchema: z.object({ question: z.enum(QUESTION_NAMES), rows: z.array(rowSchema), hasMore: z.boolean() }),
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ question, from, to, limit }) => {
-      if (from > to) return toolError(`The first day (${from}) is after the last day (${to}). Swap them and try again.`);
+      if (from > to) return wrongDates(from, to);
       try {
         const { rows, hasMore } = await answerQuestion(caller, question, from, to, limit);
         // "Nothing found" is a real answer, so say clearly that the query worked.
@@ -99,6 +104,77 @@ function createServer(caller: Caller): McpServer {
         return { content: [{ type: "text", text }], structuredContent: { question, rows, hasMore } };
       } catch (err) {
         return databaseError("answer the question", err);
+      }
+    },
+  );
+
+  // list_orders: the orders themselves, one page at a time.
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders",
+      description:
+        "List the orders of the signed-in user's own company, newest first, 10 at a time. " +
+        "Filter by dates, customer or product when the user names them. " +
+        "If the answer has a nextCursor there are more orders: to get the next page, call again with that cursor and the same filters. " +
+        "For totals use get_sales_summary instead of adding up pages. Amounts are in Pakistani rupees.",
+      inputSchema: z.object({
+        from: fromDate,
+        to: toDate,
+        customer: z.string().trim().min(1).max(100).optional().describe("Part of the customer's name, like 'ali'"),
+        product: z.string().trim().min(1).max(100).optional().describe("Part of a product's name, like 'sugar'"),
+        limit: z.number().int().min(1).max(50).default(10).describe("Orders on one page (1 to 50)"),
+        cursor: z.string().max(30).optional().describe("The nextCursor from the last answer. Leave out for the first page."),
+      }),
+      outputSchema: z.object({ orders: z.array(orderSchema), nextCursor: z.string().nullable() }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ cursor, ...filters }) => {
+      if (filters.from > filters.to) return wrongDates(filters.from, filters.to);
+      if (cursor && !cursorSchema.safeParse(cursor).success) {
+        return toolError("That cursor is not valid. Use the nextCursor from the last answer exactly, or leave it out to start at the first page.");
+      }
+      try {
+        const { orders, nextCursor } = await listOrders(caller, filters, cursor);
+        const lines = orders.map((o) => `#${o.order_id}, ${o.order_date}, ${o.customer}: ${o.items}. Total ${o.total}`);
+        if (orders.length === 0) lines.push("No orders match.");
+        if (nextCursor) lines.push(`There are more orders. Next page: cursor ${nextCursor}`);
+        return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: { orders, nextCursor } };
+      } catch (err) {
+        return databaseError("list the orders", err);
+      }
+    },
+  );
+
+  // get_sales_summary: Postgres does the adding up, so the answer stays small.
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Summarize sales",
+      description:
+        "Total the signed-in user's own company's sales by month, product or customer, with orders, units and revenue for each. " +
+        "Use it for questions about revenue, best-selling products or best customers. " +
+        "totalRevenue covers the whole period, even when not every row is shown. " +
+        "A month with no sales is left out. Amounts are in Pakistani rupees.",
+      inputSchema: z.object({
+        group_by: z.enum(GROUP_NAMES).describe("One row for each month (newest first), or each product or customer (highest revenue first)"),
+        from: fromDate,
+        to: toDate,
+        limit: z.number().int().min(1).max(50).default(20).describe("How many rows to return (1 to 50)"),
+      }),
+      outputSchema: z.object({ totalRevenue: z.number(), rows: z.array(summaryRowSchema), hasMore: z.boolean() }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ group_by, from, to, limit }) => {
+      if (from > to) return wrongDates(from, to);
+      try {
+        const summary = await summarizeSales(caller, group_by, from, to, limit);
+        const lines = summary.rows.map((r) => `${r.name}: revenue ${r.revenue}, ${r.orders} orders, ${r.units} units`);
+        lines.unshift(`Total revenue: ${summary.totalRevenue}`);
+        if (summary.hasMore) lines.push("There are more rows. Raise the limit to see them.");
+        return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: summary };
+      } catch (err) {
+        return databaseError("summarize the sales", err);
       }
     },
   );

@@ -5,7 +5,7 @@ import type { Caller } from "./identity";
 // Every question reads from this one list of sales. It is the ONLY place that joins the
 // tables, and it keeps just one company ($1) and one period ($2 to $3).
 // Each $ is a parameter: Postgres receives the value separately, so it can never become SQL.
-const SALES = `
+export const SALES = `
   WITH sales AS (
     SELECT o.order_id, o.order_date, c.name AS customer, c.city, p.name AS product,
            cat.name AS category, i.quantity, i.unit_price, i.quantity * i.unit_price AS amount
@@ -17,21 +17,9 @@ const SALES = `
     WHERE i.org_id = $1 AND o.order_date BETWEEN $2::date AND $3::date
   )`;
 
-// The ten questions. The model picks a name; it never sees or writes this SQL.
+// The seven questions. Totals by month, product or customer are in summary.ts. The model picks a name; it never sees or writes this SQL.
 // ::float8 and ::int send plain numbers (Postgres would send exact numbers as text).
 const QUESTIONS = {
-  monthly_revenue: `
-    SELECT to_char(order_date, 'YYYY-MM') AS month, sum(amount)::float8 AS revenue
-    FROM sales GROUP BY month ORDER BY month`,
-
-  top_products: `
-    SELECT product, sum(quantity)::int AS units_sold, sum(amount)::float8 AS revenue
-    FROM sales GROUP BY product ORDER BY revenue DESC, product`,
-
-  best_customers: `
-    SELECT customer, city, count(DISTINCT order_id)::int AS orders, sum(amount)::float8 AS revenue
-    FROM sales GROUP BY customer, city ORDER BY revenue DESC, customer`,
-
   revenue_by_category: `
     SELECT category, sum(amount)::float8 AS revenue
     FROM sales GROUP BY category ORDER BY revenue DESC, category`,

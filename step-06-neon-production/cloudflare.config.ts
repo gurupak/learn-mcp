@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => ({
 			// Hyperdrive: the pool of open connections to Neon. Only its ID is here,
 			// and an ID is not secret. Neon's password is stored inside Hyperdrive.
 			HYPERDRIVE: bindings.hyperdrive({
-				id: "00000000000000000000000000000000", // filled in when we create it
+				id: "b57f2bca6c4743728ab7fbc625472f4a",
 				dev: {
 					// On your computer there is no pool: this connects straight to step-06-dev.
 					connectionString: process.env.CONNECTOR_DATABASE_URL,
