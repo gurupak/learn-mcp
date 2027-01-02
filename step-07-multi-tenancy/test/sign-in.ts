@@ -1,13 +1,14 @@
 import { env, exports } from "cloudflare:workers";
 import authTables from "../migrations/0001_auth.sql?raw";
 import tenantTable from "../migrations/0002_tenants.sql?raw";
+import tenantDatabase from "../migrations/0003_tenant_database.sql?raw";
 
 const url = env.BETTER_AUTH_URL;
 const redirect_uri = "http://127.0.0.1:9999/callback";
 
-// The test database starts empty, so create the same tables as our two migrations.
+// The test database starts empty, so create the same tables as our three migrations.
 export async function createTables() {
-  const statements = `${authTables}\n${tenantTable}`.split(";").map((sql) => sql.trim()).filter(Boolean);
+  const statements = [authTables, tenantTable, tenantDatabase].join("\n").split(";").map((sql) => sql.trim()).filter(Boolean);
   await env.AUTH_DB.batch(statements.map((sql) => env.AUTH_DB.prepare(sql)));
 }
 

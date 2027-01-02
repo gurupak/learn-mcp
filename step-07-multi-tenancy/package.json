@@ -13,7 +13,8 @@
     "migrate:live": "node --env-file=.dev.vars.live scripts/migrate.ts",
     "connector": "node scripts/connector-password.ts .dev.vars",
     "connector:live": "node scripts/connector-password.ts .dev.vars.live",
-    "copy-demo:live": "node --env-file=.dev.vars.live scripts/copy-demo.ts"
+    "copy-demo:live": "node --env-file=.dev.vars.live scripts/copy-demo.ts DATABASE_URL",
+    "copy-demo-enterprise:live": "node --env-file=.dev.vars.live scripts/copy-demo.ts ENTERPRISE_DATABASE_URL"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.32",

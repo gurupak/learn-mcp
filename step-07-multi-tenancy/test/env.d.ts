@@ -3,6 +3,7 @@ declare namespace Cloudflare {
   interface Env {
     OWNER_DATABASE_URL: string;
     OPEN_OWNER_DATABASE_URL: string;
+    ENTERPRISE_OWNER_DATABASE_URL: string;
     OPEN_HYPERDRIVE: Hyperdrive;
   }
 }

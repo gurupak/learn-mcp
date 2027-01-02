@@ -1,8 +1,8 @@
 # Lesson progress (my teacher's bookmark, not graded)
 
 - **Step:** 07, multi-tenancy (`step-07-multi-tenancy/`), opened 2027-01-02
-- **Last finished:** tenant module built (`src/tenant.ts`, `src/members.ts`, D1 migration `0002_tenants.sql`), replacing `src/identity.ts`; copy committed
-- **Next:** learner deletes `src/identity.ts`, applies the D1 migration (local, live), runs the tests (expect 117), commits; answers why the envelope has no role; then the tenant router and the dedicated Neon database. `TENANCY.md` still needs "Why, in my own words"
+- **Last finished:** tenant router works with the real enterprise database (project `learn-mcp-enterprise`) and its own Hyperdrive; 123 tests pass
+- **Next:** learner commits the router and answers what must happen to the cached settings after an admin changes them; then settings tools (Neon table with row-level security, KV cache) and member tools. `TENANCY.md` still needs "Why, in my own words"
 - **Check again in step 07:** other companies can see nothing of a big import except slowness (noisy neighbour)
 - **Still open in step 06:** `NOTES.md`: Hyperdrive reuses connections (the cache is a separate thing), name the failing test for bugs 1 to 3, FORCE, hours; practice 1, 4, 11, 15 explained
 - **Still open in step 05:** in `NOTES.md`, "My decisions" says the order table keeps the city, but it does not; two reflection lines are thin

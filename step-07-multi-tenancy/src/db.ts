@@ -1,5 +1,5 @@
-import { env } from "cloudflare:workers";
 import { Client } from "pg";
+import { databaseFor } from "./router";
 import type { TenantContext } from "./tenant";
 
 // The only way to the sales data. It opens a connection, tells Postgres which company is asking,
@@ -10,9 +10,11 @@ export async function forTenant<Result>(
   work: (db: Client) => Promise<Result>,
   mode: "READ ONLY" | "READ WRITE" = "READ ONLY",
 ): Promise<Result> {
+  // The router picks the shared database, or the company's own one.
+  const hyperdrive = await databaseFor(tenant);
   // Hyperdrive keeps real connections to Neon open and lends us one, so this is fast.
   // Its connection string is made for this Worker only: we never see Neon's password.
-  const db = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  const db = new Client({ connectionString: hyperdrive.connectionString });
   // A dropped connection is logged here instead of crashing the request.
   // Closing it ourselves also reports "socket closed", and that one is not a problem.
   let closing = false;

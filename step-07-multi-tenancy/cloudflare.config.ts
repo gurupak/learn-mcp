@@ -38,6 +38,14 @@ export default defineConfig(({ mode }) => ({
 					connectionString: process.env.CONNECTOR_DATABASE_URL,
 				},
 			}),
+			// The enterprise company's own database, in its own Neon project.
+			// src/router.ts decides who may use it.
+			HYPERDRIVE_ENTERPRISE: bindings.hyperdrive({
+				id: "ab74a8a6835b47a4924bbf6419ef978e",
+				dev: {
+					connectionString: process.env.CONNECTOR_ENTERPRISE_DATABASE_URL,
+				},
+			}),
 		},
 	},
 }));

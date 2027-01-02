@@ -10,6 +10,7 @@ import { listMembers } from "./members";
 import { cursorSchema, listOrders, orderSchema } from "./orders";
 import { renderPage } from "./pages";
 import { QUESTION_NAMES, answerQuestion, rowSchema } from "./questions";
+import { DatabaseNotReady } from "./router";
 import { describeTables, tableSchema } from "./schema";
 import { GROUP_NAMES, summarizeSales, summaryRowSchema } from "./summary";
 import { findTenant, type TenantContext } from "./tenant";
@@ -30,9 +31,16 @@ function logDatabaseError(action: string, err: unknown) {
   console.error(`Neon failed while trying to ${action}: ${code ?? message} ${constraint ?? ""}`);
 }
 
+// An enterprise company whose own database isn't connected yet. Trying again won't help, so we say what will.
+function notReady(err: DatabaseNotReady) {
+  console.error(err.message);
+  return toolError("This company's own database isn't connected yet, so nothing was read or saved. Ask Stockroom support to finish the setup.");
+}
+
 // Neon is a network service, so a query can fail (a timeout, an outage).
 // The model gets a short, safe message with no SQL, address or internal details in it.
 function databaseError(action: string, err: unknown) {
+  if (err instanceof DatabaseNotReady) return notReady(err);
   logDatabaseError(action, err);
   return toolError(`Couldn't ${action} because the sales database didn't respond. Try again in a moment.`);
 }
@@ -211,6 +219,7 @@ function createServer(tenant: TenantContext): McpServer {
         return { content: [{ type: "text", text }], structuredContent: order };
       } catch (err) {
         if (err instanceof OrderProblem) return toolError(`Nothing was saved. ${err.message}`);
+        if (err instanceof DatabaseNotReady) return notReady(err);
         logDatabaseError("create an order", err);
         // The connection may have broken just after saving, so a blind retry could make a second order.
         return toolError("The sales database didn't answer, so it isn't sure that the order was saved. Check with list_orders before you try again.");

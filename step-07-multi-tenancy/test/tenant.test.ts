@@ -42,7 +42,7 @@ describe("step 07 tenant context", () => {
   it("is shared until the company has an enterprise contract", async () => {
     expect(await findTenant(claims(), env.AUTH_DB)).toEqual({ orgId, userId: sana.userId, role: "admin", tier: "shared" });
 
-    await env.AUTH_DB.prepare("INSERT INTO tenant (orgId, tier) VALUES (?, 'enterprise')").bind(orgId).run();
+    await env.AUTH_DB.prepare("INSERT INTO tenant (orgId, tier, database) VALUES (?, 'enterprise', 'HYPERDRIVE_ENTERPRISE')").bind(orgId).run();
     expect((await findTenant(claims(), env.AUTH_DB))?.tier).toBe("enterprise");
     await env.AUTH_DB.prepare("DELETE FROM tenant").run();
   });

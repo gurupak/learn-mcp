@@ -6,3 +6,7 @@ BETTER_AUTH_SECRET=replace-me
 DATABASE_URL=postgresql://user:password@host/neondb?sslmode=verify-full
 # The Worker's limited login. "npm run connector" writes this line for you.
 CONNECTOR_DATABASE_URL=postgresql://connector:password@host/neondb?sslmode=verify-full
+# The same two lines for the enterprise company's own Neon project (learn-mcp-enterprise).
+# In .dev.vars use its dev branch. In .dev.vars.live use its production branch.
+ENTERPRISE_DATABASE_URL=postgresql://user:password@host/neondb?sslmode=verify-full
+CONNECTOR_ENTERPRISE_DATABASE_URL=postgresql://connector:password@host/neondb?sslmode=verify-full

@@ -1,13 +1,14 @@
 // Copies the demo company's sales into your own company, so you see them when you sign in.
-//   npm run copy-demo:live -- <your company ID>     uses .dev.vars.live (your step-07 branch)
+//   npm run copy-demo:live -- <company ID>              into the shared database
+//   npm run copy-demo-enterprise:live -- <company ID>   into the enterprise company's own database
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import { copyDemoInto } from "./run-copy.ts";
 
-const companyId = process.argv[2];
+const [, , database, companyId] = process.argv; // package.json fills in the first one
 if (!companyId) throw new Error("Add your company ID: npm run copy-demo:live -- <company ID>");
 
-const client = new Client({ connectionString: process.env.DATABASE_URL });
+const client = new Client({ connectionString: process.env[database] });
 client.on("error", (error) => console.error("Lost the database connection:", error.message));
 await client.connect();
 console.log(`Connected to ${client.host}`);
