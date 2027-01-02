@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { forTenant } from "./db";
-import type { Caller } from "./identity";
+import type { TenantContext } from "./tenant";
 
 // The only tables the tool may describe. Our own schema_migrations stays out.
 const TABLES = ["customers", "categories", "products", "orders", "order_items"];
@@ -13,8 +13,8 @@ export const tableSchema = z.object({
 
 // Postgres describes its own tables in tables we can query: information_schema
 // lists the columns, and pg_constraint lists the keys ('p' primary, 'f' foreign).
-export async function describeTables(caller: Caller): Promise<z.infer<typeof tableSchema>[]> {
-  const { rows } = await forTenant(caller, (db) =>
+export async function describeTables(tenant: TenantContext): Promise<z.infer<typeof tableSchema>[]> {
+  const { rows } = await forTenant(tenant, (db) =>
     db.query(
       `SELECT c.table_name AS "table",
               json_agg(json_build_object('name', c.column_name, 'type', c.data_type) ORDER BY c.ordinal_position) AS columns,

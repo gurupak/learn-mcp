@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { forTenant } from "./db";
-import type { Caller } from "./identity";
+import type { TenantContext } from "./tenant";
 
 // Every question reads from this one list of sales. It is the ONLY place that joins the
 // tables, and it keeps just one company ($1) and one period ($2 to $3).
@@ -59,10 +59,10 @@ export const QUESTION_NAMES = Object.keys(QUESTIONS) as [Question, ...Question[]
 
 export const rowSchema = z.record(z.string(), z.union([z.string(), z.number()]));
 
-export async function answerQuestion(caller: Caller, question: Question, from: string, to: string, limit: number) {
-  const { rows } = await forTenant(caller, (db) =>
+export async function answerQuestion(tenant: TenantContext, question: Question, from: string, to: string, limit: number) {
+  const { rows } = await forTenant(tenant, (db) =>
     // Ask for one row more than we show, to know whether there are more.
-    db.query(`${SALES} ${QUESTIONS[question]} LIMIT $4`, [caller.orgId, from, to, limit + 1]),
+    db.query(`${SALES} ${QUESTIONS[question]} LIMIT $4`, [tenant.orgId, from, to, limit + 1]),
   );
   return { rows: rows.slice(0, limit) as z.infer<typeof rowSchema>[], hasMore: rows.length > limit };
 }

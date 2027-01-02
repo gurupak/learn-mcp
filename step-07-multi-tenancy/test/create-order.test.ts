@@ -56,7 +56,7 @@ describe("step 07 create_order", () => {
     // Called directly, without the tool's checks: the order row is saved first, and then
     // Postgres refuses the line, because a quantity must be more than 0.
     const attempt = createOrder(
-      { orgId, userId: aisha.userId, role: "admin" },
+      { orgId, userId: aisha.userId, role: "admin", tier: "shared" as const },
       { customer: "Ali Traders", items: [{ product: "Sugar 5kg", quantity: 0 }], order_date: "2028-01-01" },
     );
     await expect(attempt).rejects.toThrow("order_items_quantity_check");

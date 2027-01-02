@@ -39,7 +39,7 @@ The company always comes from the verified token. No tool takes a company or use
 | Place | Today (copied from step 06) | Plan for step 07 |
 | --- | --- | --- |
 | Every request | `findCaller()` reads the membership and role from D1 | The tenant module returns `{ orgId, userId, role, tier }` |
-| Sales tools (7 in all with the schema and comparison tools) | `forTenant()` opens the one shared database | The same call, but the tenant router picks the database |
+| Six sales tools, including the schema and comparison ones | `forTenant()` opens the one shared database | The same call, but the tenant router picks the database |
 | `list_company_members` | D1, filtered by the caller's company, admin only | Takes the tenant context. `invite_member` and `remove_member` join it |
 | Company settings | None | Neon table with row-level security, cached in KV under `org:<orgId>:settings` |
 | KV, Durable Objects | None | Names only from `tenantKey()` and `tenantObjectName()` |

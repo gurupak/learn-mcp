@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import { Client } from "pg";
-import type { Caller } from "./identity";
+import type { TenantContext } from "./tenant";
 
 // The only way to the sales data. It opens a connection, tells Postgres which company is asking,
 // does some work inside one transaction, and always closes the connection again.
 // A tool can only write if it asks for "READ WRITE".
 export async function forTenant<Result>(
-  caller: Caller,
+  tenant: TenantContext,
   work: (db: Client) => Promise<Result>,
   mode: "READ ONLY" | "READ WRITE" = "READ ONLY",
 ): Promise<Result> {
@@ -27,7 +27,7 @@ export async function forTenant<Result>(
     await db.query(`BEGIN ${mode}`);
     // The company comes from the verified token. true: only for this transaction, so the
     // next request that borrows this connection starts with no company, and sees nothing.
-    await db.query("SELECT set_config('app.tenant_id', $1, true)", [caller.orgId]);
+    await db.query("SELECT set_config('app.tenant_id', $1, true)", [tenant.orgId]);
     const result = await work(db);
     await db.query("COMMIT");
     return result;

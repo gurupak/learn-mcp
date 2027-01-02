@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { forTenant } from "./db";
-import type { Caller } from "./identity";
+import type { TenantContext } from "./tenant";
 
 export const orderSchema = z.object({
   order_id: z.number(),
@@ -38,11 +38,11 @@ const LIST_ORDERS = `
   ORDER BY o.order_date DESC, o.order_id DESC
   LIMIT $8`;
 
-export async function listOrders(caller: Caller, { from, to, customer, product, limit }: OrderFilters, cursor?: string) {
+export async function listOrders(tenant: TenantContext, { from, to, customer, product, limit }: OrderFilters, cursor?: string) {
   const [afterDate, afterId] = cursor?.split("_") ?? [];
-  const { rows } = await forTenant(caller, (db) =>
+  const { rows } = await forTenant(tenant, (db) =>
     // Ask for one order more than we show, to know whether there is a next page.
-    db.query<z.infer<typeof orderSchema>>(LIST_ORDERS, [caller.orgId, from, to, customer, product, afterDate, afterId, limit + 1]),
+    db.query<z.infer<typeof orderSchema>>(LIST_ORDERS, [tenant.orgId, from, to, customer, product, afterDate, afterId, limit + 1]),
   );
   const orders = rows.slice(0, limit);
   const last = orders.at(-1);

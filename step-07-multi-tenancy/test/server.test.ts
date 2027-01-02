@@ -24,7 +24,7 @@ describe("step 07 describe_schema", () => {
 });
 
 describe("step 07 database connection", () => {
-  const caller = { userId: "test", orgId: "demo-company", role: "admin" };
+  const caller = { userId: "test", orgId: "demo-company", role: "admin", tier: "shared" as const };
 
   it("can't change anything", async () => {
     const attempt = forTenant(caller, (db) => db.query("DELETE FROM order_items"));

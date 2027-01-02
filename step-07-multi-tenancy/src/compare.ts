@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { forTenant } from "./db";
-import type { Caller } from "./identity";
+import type { TenantContext } from "./tenant";
 
 // The same question, asked once of the old spreadsheet and once of the five tables.
 // Every part keeps only the caller's company ($1), on both sides.
@@ -49,10 +49,10 @@ export const comparisonSchema = z.object({
   problems: z.array(z.string()),
 });
 
-export async function compareDesigns(caller: Caller, question: Comparison): Promise<z.infer<typeof comparisonSchema>> {
-  return forTenant(caller, async (db) => {
-    const { rows } = await db.query(COMPARISONS[question] + SIDE_BY_SIDE, [caller.orgId]);
-    const found = (await db.query(PROBLEMS, [caller.orgId])).rows[0];
+export async function compareDesigns(tenant: TenantContext, question: Comparison): Promise<z.infer<typeof comparisonSchema>> {
+  return forTenant(tenant, async (db) => {
+    const { rows } = await db.query(COMPARISONS[question] + SIDE_BY_SIDE, [tenant.orgId]);
+    const found = (await db.query(PROBLEMS, [tenant.orgId])).rows[0];
 
     const problems: string[] = [];
     if (found.list_rows > 0)

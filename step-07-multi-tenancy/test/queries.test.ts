@@ -12,7 +12,7 @@ import { addOneSale } from "./two-companies";
 // Off, only the "org_id = $1" inside the query keeps the companies apart. So if somebody
 // forgets it, the two answers differ. The data matrix can't see that mistake, because
 // row-level security hides the other company's rows.
-const caller = { userId: "query-check", orgId: "query-check-company", role: "admin" };
+const caller = { userId: "query-check", orgId: "query-check-company", role: "admin", tier: "shared" as const };
 const from = "2000-01-01";
 const to = "2099-12-31";
 

@@ -6,12 +6,13 @@ import { z } from "zod";
 import { createAuth } from "./auth";
 import { COMPARISON_NAMES, compareDesigns, comparisonSchema } from "./compare";
 import { createOrder, createdOrderSchema, newOrderSchema, OrderProblem } from "./create-order";
-import { type Caller, findCaller, listMembers } from "./identity";
+import { listMembers } from "./members";
 import { cursorSchema, listOrders, orderSchema } from "./orders";
 import { renderPage } from "./pages";
 import { QUESTION_NAMES, answerQuestion, rowSchema } from "./questions";
 import { describeTables, tableSchema } from "./schema";
 import { GROUP_NAMES, summarizeSales, summaryRowSchema } from "./summary";
+import { findTenant, type TenantContext } from "./tenant";
 
 // The shape of one person in list_company_members' structuredContent.
 const memberSchema = z.object({ name: z.string(), email: z.string(), role: z.string() });
@@ -43,8 +44,8 @@ const wrongDates = (from: string, to: string) => toolError(`The first day (${fro
 
 // The factory: builds a brand-new MCP server for ONE request.
 // No data lives here between requests: the sales data lives in Neon.
-// `caller` is the signed-in person, and every tool below can use it.
-function createServer(caller: Caller): McpServer {
+// `tenant` says who is calling and for which company, and every tool below can use it.
+function createServer(tenant: TenantContext): McpServer {
   const server = new McpServer({ name: "learn-mcp-step-07", version: "1.0.0" });
 
   // describe_schema: how the sales data is organised. It shows only the design,
@@ -63,7 +64,7 @@ function createServer(caller: Caller): McpServer {
     },
     async () => {
       try {
-        const tables = await describeTables(caller);
+        const tables = await describeTables(tenant);
         const lines = tables.map(
           (t) => `${t.table}\n  columns: ${t.columns.map((c) => `${c.name} (${c.type})`).join(", ")}\n  keys: ${t.keys.join("; ")}`,
         );
@@ -102,7 +103,7 @@ function createServer(caller: Caller): McpServer {
     async ({ question, from, to, limit }) => {
       if (from > to) return wrongDates(from, to);
       try {
-        const { rows, hasMore } = await answerQuestion(caller, question, from, to, limit);
+        const { rows, hasMore } = await answerQuestion(tenant, question, from, to, limit);
         // "Nothing found" is a real answer, so say clearly that the query worked.
         const text = rows.length
           ? rows.map((row) => Object.entries(row).map(([name, value]) => `${name}: ${value}`).join(", ")).join("\n") +
@@ -142,7 +143,7 @@ function createServer(caller: Caller): McpServer {
         return toolError("That cursor is not valid. Use the nextCursor from the last answer exactly, or leave it out to start at the first page.");
       }
       try {
-        const { orders, nextCursor } = await listOrders(caller, filters, cursor);
+        const { orders, nextCursor } = await listOrders(tenant, filters, cursor);
         const lines = orders.map((o) => `#${o.order_id}, ${o.order_date}, ${o.customer}: ${o.items}. Total ${o.total}`);
         if (orders.length === 0) lines.push("No orders match.");
         if (nextCursor) lines.push(`There are more orders. Next page: cursor ${nextCursor}`);
@@ -175,7 +176,7 @@ function createServer(caller: Caller): McpServer {
     async ({ group_by, from, to, limit }) => {
       if (from > to) return wrongDates(from, to);
       try {
-        const summary = await summarizeSales(caller, group_by, from, to, limit);
+        const summary = await summarizeSales(tenant, group_by, from, to, limit);
         const lines = summary.rows.map((r) => `${r.name}: revenue ${r.revenue}, ${r.orders} orders, ${r.units} units`);
         lines.unshift(`Total revenue: ${summary.totalRevenue}`);
         if (summary.hasMore) lines.push("There are more rows. Raise the limit to see them.");
@@ -204,7 +205,7 @@ function createServer(caller: Caller): McpServer {
     },
     async (newOrder) => {
       try {
-        const order = await createOrder(caller, newOrder);
+        const order = await createOrder(tenant, newOrder);
         const lines = order.items.map((i) => `- ${i.product}: ${i.quantity} x ${i.unit_price}`);
         const text = `Saved order #${order.order_id} for ${order.customer}, ${order.order_date}:\n${lines.join("\n")}\nTotal: ${order.total} rupees`;
         return { content: [{ type: "text", text }], structuredContent: order };
@@ -236,7 +237,7 @@ function createServer(caller: Caller): McpServer {
     },
     async ({ question }) => {
       try {
-        const result = await compareDesigns(caller, question);
+        const result = await compareDesigns(tenant, question);
         const different = result.answers.filter((answer) => !answer.same);
         const text =
           result.answers.length === 0
@@ -270,10 +271,10 @@ function createServer(caller: Caller): McpServer {
     async () => {
       // Check the role here, inside the tool. Hiding a tool from a list
       // doesn't stop someone from calling it by name.
-      if (caller.role !== "admin") {
+      if (tenant.role !== "admin") {
         return toolError("403 Forbidden: only a company admin can list the members. Ask an admin of your company.");
       }
-      const members = await listMembers(caller, env.AUTH_DB);
+      const members = await listMembers(tenant, env.AUTH_DB);
       const lines = members.map((m) => `- ${m.name} (${m.email}): ${m.role}`);
       return {
         content: [{ type: "text", text: `${members.length} member(s):\n${lines.join("\n")}` }],
@@ -289,15 +290,15 @@ function createServer(caller: Caller): McpServer {
 // data; it only knows to answer /mcp by calling the factory above.
 const handler = createMcpHandler(
   // authInfo.extra carries what serveMcp() below found out about the caller.
-  ({ authInfo }) => createServer(authInfo?.extra?.caller as Caller),
+  ({ authInfo }) => createServer(authInfo?.extra?.tenant as TenantContext),
   { route: "/mcp" },
 );
 
 // Runs only after requireMcpAuth has checked the token: signed by us, not
 // expired, and made for this server. `claims` is what the token says.
 async function serveMcp(request: Request, claims: Record<string, unknown>): Promise<Response> {
-  const caller = await findCaller(claims, env.AUTH_DB);
-  if (!caller) {
+  const tenant = await findTenant(claims, env.AUTH_DB);
+  if (!tenant) {
     return Response.json(
       { jsonrpc: "2.0", id: null, error: { code: -32000, message: "You are not a member of this company. Connect again to choose another one." } },
       { status: 403 }, // 403: we know who you are, but you may not do this
@@ -305,7 +306,7 @@ async function serveMcp(request: Request, claims: Record<string, unknown>): Prom
   }
   return handler.fetch(request, {
     // The token itself stays out: tools need to know who is calling, not hold the key.
-    authInfo: { token: "", clientId: String(claims.azp), scopes: [], extra: { caller } },
+    authInfo: { token: "", clientId: String(claims.azp), scopes: [], extra: { tenant } },
   });
 }
 
