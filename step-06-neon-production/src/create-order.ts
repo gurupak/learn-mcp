@@ -16,7 +16,7 @@ export const newOrderSchema = z.strictObject({
     .min(1)
     .max(50)
     .describe("The products in this order, each product once"),
-  order_date: z.iso.date().optional().describe("The day of the sale, like 2026-12-31. Leave out for today."),
+  order_date: z.iso.date().optional().describe("The day of the sale, like 2026-12-31. Always send it. If the user names no day, send today's date in the user's own time zone."),
 });
 
 export const createdOrderSchema = z.object({
